@@ -603,6 +603,13 @@ fn materialize_bar_group(
         BarGroupType as TypedBarGroupType, BarSubSeries, GroupedBarSeries,
     };
 
+    // 是否为横向条形图（Y 轴为分类轴），与 BarMaterializer 的判定口径一致
+    let is_horizontal = plan
+        .series_indices
+        .first()
+        .and_then(|&idx| axis_ranges.get_y_range(spec.series[idx].y_axis_index))
+        .is_some_and(|r| matches!(r.axis_type, crate::pipeline::types::AxisType::Category));
+
     match plan.group_type {
         BarGroupType::Single => {
             let series_idx = plan.series_indices[0];
@@ -639,6 +646,7 @@ fn materialize_bar_group(
             Ok(TypedSeries::GroupedBar(GroupedBarSeries {
                 sub_series,
                 group_type: TypedBarGroupType::SideBySide,
+                is_horizontal,
                 rows,
                 label,
                 border_radius,
@@ -669,6 +677,7 @@ fn materialize_bar_group(
             Ok(TypedSeries::GroupedBar(GroupedBarSeries {
                 sub_series,
                 group_type: TypedBarGroupType::Stacked,
+                is_horizontal,
                 rows,
                 label,
                 border_radius,
@@ -691,6 +700,8 @@ pub(crate) fn map_label_position(
         In::Top => Out::Top,
         In::Bottom => Out::Bottom,
         In::Inside => Out::Inside,
+        In::Left => Out::Left,
+        In::Right => Out::Right,
     }
 }
 

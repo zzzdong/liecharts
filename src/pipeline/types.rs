@@ -407,10 +407,14 @@ pub enum ValueLabelPos {
     /// 数据点/柱顶外侧（默认）
     #[default]
     Top,
-    /// 数据点下方（折线）
+    /// 数据点/柱体下方（绝对方位，与数值正负无关）
     Bottom,
     /// 柱内（柱状图：内顶部白字；折线图回退 Top）
     Inside,
+    /// 条形/柱体右侧（绝对方位，与数值正负无关）
+    Right,
+    /// 条形/柱体左侧（绝对方位，与数值正负无关）
+    Left,
 }
 
 impl Default for LineConfig {

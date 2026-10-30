@@ -132,6 +132,8 @@ pub struct MarkPointRender {
 #[derive(Debug, Clone)]
 pub struct BarSeries {
     pub name: String,
+    /// 是否为横向条形图（Y 轴为分类轴）：决定 label「值端外侧」的朝向
+    pub is_horizontal: bool,
     /// 样式
     pub color: Color,
     /// 柱体圆角半径（`itemStyle.borderRadius`）
@@ -172,6 +174,8 @@ pub struct GroupedBarSeries {
     /// 每个子系列的名称和颜色
     pub sub_series: Vec<BarSubSeries>,
     pub group_type: BarGroupType,
+    /// 是否为横向条形图（Y 轴为分类轴）：决定 label「值端外侧」的朝向
+    pub is_horizontal: bool,
     /// 数据（像素空间）
     pub rows: Vec<GroupedBarRow>,
     /// 标签配置（None 时不渲染数据标签）
@@ -483,10 +487,14 @@ pub enum SeriesLabelPosition {
     /// 值端外侧：柱顶（负值柱底）外侧 / 折线点上方
     #[default]
     Top,
-    /// 值端内侧下方：折线点下方（柱状图回退为 Top）
+    /// 柱体/数据点下方（绝对方位，与数值正负无关；折线图为点下方）
     Bottom,
     /// 在柱子内部（折线图回退为 Top）
     Inside,
+    /// 柱体/条形右侧（绝对方位，与数值正负无关；折线图为点右侧）
+    Right,
+    /// 柱体/条形左侧（绝对方位，与数值正负无关；折线图为点左侧）
+    Left,
 }
 
 // ═══════════════════════════════════════════════════════════════════

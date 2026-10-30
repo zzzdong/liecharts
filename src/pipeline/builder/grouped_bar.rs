@@ -57,7 +57,7 @@ impl SeriesBuilder<GroupedBarSeries> for GroupedBarBuilder {
                     &format_value(row.value),
                 );
                 let bar_rect = row.bar_rect;
-                let is_horizontal = bar_rect.width() >= bar_rect.height();
+                let is_horizontal = series.is_horizontal;
                 let negative = row.value < 0.0;
 
                 // Inside 需柱体在“值方向”上放得下文字，否则回退到柱外避免溢出
@@ -69,8 +69,37 @@ impl SeriesBuilder<GroupedBarSeries> for GroupedBarBuilder {
                 let inside = label_cfg.position == SeriesLabelPosition::Inside
                     && value_extent >= label_cfg.font_size + LABEL_INSIDE_PADDING * 2.0;
 
-                let (x, y, ha, va) = if is_horizontal {
-                    // 横向柱：值端在右（正值）/ 左（负值）
+                let (x, y, ha, va) = if label_cfg.position == SeriesLabelPosition::Right {
+                    // 绝对右侧：与数值正负无关，恒贴柱体右边缘外侧
+                    let cy = bar_rect.y0 + bar_rect.height() / 2.0;
+                    (
+                        bar_rect.x1 + LABEL_OUTSIDE_GAP,
+                        cy,
+                        TextAlign::Left,
+                        TextBaseline::Middle,
+                    )
+                } else if label_cfg.position == SeriesLabelPosition::Left {
+                    // 绝对左侧：与数值正负无关，恒贴柱体左边缘外侧
+                    let cy = bar_rect.y0 + bar_rect.height() / 2.0;
+                    (
+                        bar_rect.x0 - LABEL_OUTSIDE_GAP,
+                        cy,
+                        TextAlign::Right,
+                        TextBaseline::Middle,
+                    )
+                } else if label_cfg.position == SeriesLabelPosition::Bottom {
+                    // 绝对下方：与数值正负无关，恒贴柱体下边缘外侧
+                    let cx = bar_rect.x0 + bar_rect.width() / 2.0;
+                    (
+                        cx,
+                        bar_rect.y1 + LABEL_OUTSIDE_GAP,
+                        TextAlign::Center,
+                        TextBaseline::Top,
+                    )
+                } else if is_horizontal {
+                    // 横向柱：值端在右（正值）/ 左（负值）。
+                    // 注意 `position:"bottom"/"left"/"right"` 已在上面按绝对方位处理，
+                    // 此分支只服务值端相对语义（Top/Inside）。
                     let cy = bar_rect.y0 + bar_rect.height() / 2.0;
                     match (inside, negative) {
                         (true, false) => (

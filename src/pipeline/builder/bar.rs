@@ -56,22 +56,112 @@ impl SeriesBuilder<BarSeries> for BarBuilder {
                     },
                     &format_value(bar.value),
                 );
-                let x = bar.rect.x0 + bar.rect.width() / 2.0;
-                // 负值柱的“值端”在下方（rect.y1），正值柱在上方（rect.y0）
+                let is_horizontal = series.is_horizontal;
+                // 负值柱的“值端”在左/下（rect.x0/y1），正值柱在右/上（rect.x1/y0）
                 let negative = bar.value < 0.0;
 
-                // Top/Bottom = 值端外侧（柱外），Inside = 值端内侧（柱内）
-                // 柱内放不下时（高度不足）自动回退到外侧，避免文字溢出柱体
+                // Top = 值端外侧（柱外），Inside = 值端内侧（柱内），
+                // Bottom/Left/Right = 柱体绝对方位（下方/左侧/右侧，与数值正负无关）
+                // 柱内放不下时（值方向尺寸不足）自动回退到外侧，避免文字溢出柱体
+                let value_extent = if is_horizontal {
+                    bar.rect.width()
+                } else {
+                    bar.rect.height()
+                };
                 let inside = label_cfg.position == SeriesLabelPosition::Inside
-                    && bar.rect.height() >= label_cfg.font_size + LABEL_INSIDE_PADDING * 2.0;
+                    && value_extent >= label_cfg.font_size + LABEL_INSIDE_PADDING * 2.0;
 
-                let (y, va) = match (inside, negative) {
-                    // 柱内：贴值端内侧
-                    (true, false) => (bar.rect.y0 + LABEL_INSIDE_PADDING, TextBaseline::Top),
-                    (true, true) => (bar.rect.y1 - LABEL_INSIDE_PADDING, TextBaseline::Bottom),
-                    // 柱外：贴值端外侧
-                    (false, false) => (bar.rect.y0 - LABEL_OUTSIDE_GAP, TextBaseline::Bottom),
-                    (false, true) => (bar.rect.y1 + LABEL_OUTSIDE_GAP, TextBaseline::Top),
+                let (x, y, ha, va) = if label_cfg.position == SeriesLabelPosition::Right {
+                    // 绝对右侧：与数值正负无关，恒贴柱体右边缘外侧
+                    let cy = bar.rect.y0 + bar.rect.height() / 2.0;
+                    (
+                        bar.rect.x1 + LABEL_OUTSIDE_GAP,
+                        cy,
+                        TextAlign::Left,
+                        TextBaseline::Middle,
+                    )
+                } else if label_cfg.position == SeriesLabelPosition::Left {
+                    // 绝对左侧：与数值正负无关，恒贴柱体左边缘外侧
+                    let cy = bar.rect.y0 + bar.rect.height() / 2.0;
+                    (
+                        bar.rect.x0 - LABEL_OUTSIDE_GAP,
+                        cy,
+                        TextAlign::Right,
+                        TextBaseline::Middle,
+                    )
+                } else if label_cfg.position == SeriesLabelPosition::Bottom {
+                    // 绝对下方：与数值正负无关，恒贴柱体下边缘外侧
+                    let cx = bar.rect.x0 + bar.rect.width() / 2.0;
+                    (
+                        cx,
+                        bar.rect.y1 + LABEL_OUTSIDE_GAP,
+                        TextAlign::Center,
+                        TextBaseline::Top,
+                    )
+                } else if is_horizontal {
+                    // 横向条形图：值端在右（正值）/ 左（负值）。
+                    // 注意 `position:"right"/"left"` 已在上面按绝对侧处理，
+                    // 此分支只服务值端相对语义（Top/Bottom/Inside）。
+                    let cy = bar.rect.y0 + bar.rect.height() / 2.0;
+                    match (inside, negative) {
+                        // 柱内：贴值端内侧
+                        (true, false) => (
+                            bar.rect.x1 - LABEL_INSIDE_PADDING,
+                            cy,
+                            TextAlign::Right,
+                            TextBaseline::Middle,
+                        ),
+                        (true, true) => (
+                            bar.rect.x0 + LABEL_INSIDE_PADDING,
+                            cy,
+                            TextAlign::Left,
+                            TextBaseline::Middle,
+                        ),
+                        // 柱外：贴值端外侧
+                        (false, false) => (
+                            bar.rect.x1 + LABEL_OUTSIDE_GAP,
+                            cy,
+                            TextAlign::Left,
+                            TextBaseline::Middle,
+                        ),
+                        (false, true) => (
+                            bar.rect.x0 - LABEL_OUTSIDE_GAP,
+                            cy,
+                            TextAlign::Right,
+                            TextBaseline::Middle,
+                        ),
+                    }
+                } else {
+                    // 纵向柱状图：值端在上（正值）/ 下（负值）
+                    let cx = bar.rect.x0 + bar.rect.width() / 2.0;
+                    match (inside, negative) {
+                        // 柱内：贴值端内侧
+                        (true, false) => (
+                            cx,
+                            bar.rect.y0 + LABEL_INSIDE_PADDING,
+                            TextAlign::Center,
+                            TextBaseline::Top,
+                        ),
+                        (true, true) => (
+                            cx,
+                            bar.rect.y1 - LABEL_INSIDE_PADDING,
+                            TextAlign::Center,
+                            TextBaseline::Bottom,
+                        ),
+                        // 柱外：贴值端外侧
+                        (false, false) => (
+                            cx,
+                            bar.rect.y0 - LABEL_OUTSIDE_GAP,
+                            TextAlign::Center,
+                            TextBaseline::Bottom,
+                        ),
+                        (false, true) => (
+                            cx,
+                            bar.rect.y1 + LABEL_OUTSIDE_GAP,
+                            TextAlign::Center,
+                            TextBaseline::Top,
+                        ),
+                    }
                 };
 
                 // 颜色优先取用户配置；否则柱内用白字、柱外跟随系列色（对齐 ECharts 默认观感）
@@ -82,7 +172,7 @@ impl SeriesBuilder<BarSeries> for BarBuilder {
                 });
 
                 let mut style = TextStyle::new(label_color, label_cfg.font_size, "sans-serif");
-                style.align = TextAlign::Center;
+                style.align = ha;
                 style.baseline = va;
                 elements.push(
                     SceneNode::new(Element::Text {

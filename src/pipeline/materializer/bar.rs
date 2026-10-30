@@ -228,6 +228,7 @@ impl SeriesMaterializer for BarMaterializer {
 
         Ok(TypedSeries::Bar(BarSeries {
             name: spec.name.clone(),
+            is_horizontal,
             color,
             border_radius: spec.item_style.border_radius.unwrap_or(0.0),
             background_color: cfg.layout.background,

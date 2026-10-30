@@ -109,23 +109,32 @@ impl SeriesBuilder<LineSeries> for LineBuilder {
                 );
                 // 与符号边缘保持固定间距：symbol_size 是半径量级，额外加 LABEL_GAP
                 let offset = series.symbol_size + LABEL_GAP;
-                let (y, baseline) = match label_cfg.position {
+                let (x, y, ha, baseline) = match label_cfg.position {
                     // 折线图无“柱内”概念，Inside 回退为上方（对齐 ECharts 的降级行为）
                     SeriesLabelPosition::Top | SeriesLabelPosition::Inside => {
-                        (point.y - offset, TextBaseline::Bottom)
+                        (point.x, point.y - offset, TextAlign::Center, TextBaseline::Bottom)
                     }
-                    SeriesLabelPosition::Bottom => (point.y + offset, TextBaseline::Top),
+                    SeriesLabelPosition::Bottom => {
+                        (point.x, point.y + offset, TextAlign::Center, TextBaseline::Top)
+                    }
+                    // 绝对左/右侧：贴数据点侧方、垂直居中
+                    SeriesLabelPosition::Right => {
+                        (point.x + offset, point.y, TextAlign::Left, TextBaseline::Middle)
+                    }
+                    SeriesLabelPosition::Left => {
+                        (point.x - offset, point.y, TextAlign::Right, TextBaseline::Middle)
+                    }
                 };
 
                 // 未显式配置时跟随系列色，便于多系列区分（对齐 ECharts 默认）
                 let color = label_cfg.color.unwrap_or(series.color);
                 let mut style = TextStyle::new(color, label_cfg.font_size, "sans-serif");
-                style.align = TextAlign::Center;
+                style.align = ha;
                 style.baseline = baseline;
                 elements.push(
                     SceneNode::new(Element::Text {
                         spans: vec![RichSpan::new(text, style.clone())],
-                        position: Point::new(point.x, y),
+                        position: Point::new(x, y),
                         style,
                         layout: None,
                     })

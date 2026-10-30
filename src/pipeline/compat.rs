@@ -1730,8 +1730,9 @@ fn parse_mark_line(
 
 /// 将 ECharts `label.position` 映射为笛卡尔系列（line/bar）的值标签位置。
 ///
-/// 仅支持 Top/Bottom/Inside 三种垂直语义；其余（Left/Right/Center/Start/...）
-/// 在纵向笛卡尔系列上无明确对应，统一按 ECharts 默认降级为 `Top`。
+/// 支持五种语义：`Top`（值端外侧，默认）、`Inside`（值端内侧）、以及
+/// `Bottom/Left/Right`（柱体/数据点绝对方位，与数值正负无关）；
+/// Center/Start/End 等其余取值统一降级为 `Top`。
 fn parse_value_label_position(
     label: Option<&crate::option::LabelOption>,
 ) -> Option<crate::pipeline::types::ValueLabelPos> {
@@ -1741,6 +1742,8 @@ fn parse_value_label_position(
     label.and_then(|l| l.position).map(|p| match p {
         In::Bottom => Out::Bottom,
         In::Inside | In::Center | In::Middle => Out::Inside,
+        In::Left | In::Start => Out::Left,
+        In::Right | In::End => Out::Right,
         _ => Out::Top,
     })
 }

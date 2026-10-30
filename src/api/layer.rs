@@ -205,7 +205,7 @@ impl Line {
         self.label_font_size = Some(size);
         self
     }
-    /// 值标签位置（`Top` 上方 / `Bottom` 下方；`Inside` 在折线图回退为 `Top`）。
+    /// 值标签位置（`Top` 上方 / `Bottom` 下方 / `Left` 点左侧 / `Right` 点右侧；`Inside` 在折线图回退为 `Top`）。
     pub fn label_position(mut self, position: ValueLabelPos) -> Self {
         self.label_position = Some(position);
         self
@@ -325,7 +325,8 @@ impl Bar {
         self.label_font_size = Some(size);
         self
     }
-    /// 值标签位置（`Top` 柱外值端 / `Inside` 柱内值端；`Bottom` 在柱状图回退为 `Top`）。
+    /// 值标签位置（`Top` 柱外值端 / `Inside` 柱内值端；`Bottom`/`Left`/`Right` 为柱体
+    /// 绝对下/左/右侧，与数值正负无关）。
     ///
     /// `Inside` 在柱体高度不足容纳文字时自动回退到柱外，避免文字溢出。
     pub fn label_position(mut self, position: ValueLabelPos) -> Self {
