@@ -111,19 +111,31 @@ impl SeriesBuilder<LineSeries> for LineBuilder {
                 let offset = series.symbol_size + LABEL_GAP;
                 let (x, y, ha, baseline) = match label_cfg.position {
                     // 折线图无“柱内”概念，Inside 回退为上方（对齐 ECharts 的降级行为）
-                    SeriesLabelPosition::Top | SeriesLabelPosition::Inside => {
-                        (point.x, point.y - offset, TextAlign::Center, TextBaseline::Bottom)
-                    }
-                    SeriesLabelPosition::Bottom => {
-                        (point.x, point.y + offset, TextAlign::Center, TextBaseline::Top)
-                    }
+                    SeriesLabelPosition::Top | SeriesLabelPosition::Inside => (
+                        point.x,
+                        point.y - offset,
+                        TextAlign::Center,
+                        TextBaseline::Bottom,
+                    ),
+                    SeriesLabelPosition::Bottom => (
+                        point.x,
+                        point.y + offset,
+                        TextAlign::Center,
+                        TextBaseline::Top,
+                    ),
                     // 绝对左/右侧：贴数据点侧方、垂直居中
-                    SeriesLabelPosition::Right => {
-                        (point.x + offset, point.y, TextAlign::Left, TextBaseline::Middle)
-                    }
-                    SeriesLabelPosition::Left => {
-                        (point.x - offset, point.y, TextAlign::Right, TextBaseline::Middle)
-                    }
+                    SeriesLabelPosition::Right => (
+                        point.x + offset,
+                        point.y,
+                        TextAlign::Left,
+                        TextBaseline::Middle,
+                    ),
+                    SeriesLabelPosition::Left => (
+                        point.x - offset,
+                        point.y,
+                        TextAlign::Right,
+                        TextBaseline::Middle,
+                    ),
                 };
 
                 // 未显式配置时跟随系列色，便于多系列区分（对齐 ECharts 默认）
