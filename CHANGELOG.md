@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-10-30
+
+Patch release: fixes the value-label position on horizontal bars and extends
+`label.position` with absolute-side semantics (`Bottom` / `Left` / `Right`),
+matching ECharts behaviour.
+
+### Fixed
+
+- **Horizontal bar labels with `position: "right"` rendered above the bar.**
+  The label placement in the bar builder only had vertical-column semantics
+  (x at the horizontal centre, y anchored to the bar top), so on horizontal
+  bars (`yAxis.type = "category"`) labels sat above the bar instead of at its
+  right end. `BarSeries` / `GroupedBarSeries` now carry an explicit
+  `is_horizontal` flag (y axis is a category axis) determined by the
+  materializer; the builder no longer infers orientation from the rect aspect
+  ratio, which mis-classified near-zero-value bars (width ≈ 0) as vertical.
+- **`position: "left"` / `"right"` semantics were inverted on negative bars.**
+  The compat layer downgraded `Left`/`Right` to `Top` (value-end outside), so
+  on negative horizontal bars `right` landed on the value tip (left side)
+  instead of ECharts' absolute right (baseline side). `Left`/`Right` are now
+  preserved as absolute sides; `Start`/`End` map to them as well.
+
+### Changed
+
+- **Value-label position semantics are now layered.** `Top` (default) keeps
+  the value-end-relative meaning (bar top for vertical columns, bar right end
+  for horizontal bars, flipping to the value tip for negative values);
+  `Inside` stays the value-end-inside white label; the new `Bottom` / `Left` /
+  `Right` are absolute sides of the bar (or of the data point for line
+  series), independent of the value sign. `Bottom` previously collapsed to
+  the same placement as `Top` on bars — it now matches ECharts (below the
+  bar). Line series gained `Left` / `Right` (point-side) placements.
+  Compat-layer unmapped values (`Center`, `Middle`, …) still degrade to
+  `Top`; `inside*` prefix variants still normalise to `Inside`.
+
 ## [0.3.2] - 2026-10-19
 
 Patch release: cross-path layout consistency fixes (gauge / polar), a unified
