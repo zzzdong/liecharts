@@ -784,6 +784,63 @@ fn axis_label_interval_is_honoured() {
     );
 }
 
+/// Category 轴默认不做自动抽稀：长中文类目优先 45° 错行保留全部。
+///
+/// 回归：旧策略把 45° 投影略超槽宽理解为“可接受 step=2”，导致第 2/4 个类目
+/// 标签被跳过。Category 标签代表身份信息，应先错行而非抽稀。
+#[test]
+fn category_axis_labels_are_not_auto_thinned() {
+    let cats = [
+        "示例类目甲",
+        "示例类目乙较长名称",
+        "示例类目丙特别长名称用于回归测试",
+        "示例类目丁",
+        "示例类目戊较长名称",
+    ];
+    let data = serde_json::to_string(&cats).unwrap();
+    let json = r#"{"xAxis":{"type":"category","data":DATA},"yAxis":{"type":"value"},"series":[{"type":"bar","data":[100,80,60,40,20]}]}"#
+        .to_string()
+        .replace("DATA", &data);
+
+    let nodes = render_json(&json, 800, 500);
+    let texts = all_texts(&nodes);
+    for cat in cats {
+        assert!(
+            texts.iter().any(|t| t == cat),
+            "Category 标签“{cat}”不应被自动抽稀跳过"
+        );
+    }
+
+    let cat_labels: Vec<(String, f64, f64)> = nodes
+        .iter()
+        .filter_map(|node| match node.element() {
+            Some(Element::Text {
+                spans,
+                position,
+                style,
+                ..
+            }) if cats.iter().any(|c| spans[0].text == *c) => {
+                Some((spans[0].text.clone(), style.rotation, position.y))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cat_labels.len(), 5, "五个类目标签都应渲染");
+    assert!(
+        cat_labels
+            .iter()
+            .all(|(_, rot, _)| (*rot - std::f64::consts::FRAC_PI_4).abs() < 1e-6),
+        "长类目标签应优先使用 45° 错行，而非退回 90°"
+    );
+    assert!(
+        cat_labels[0].2 < cat_labels[1].2
+            && (cat_labels[0].2 - cat_labels[2].2).abs() < 1e-6
+            && (cat_labels[1].2 - cat_labels[3].2).abs() < 1e-6
+            && (cat_labels[0].2 - cat_labels[4].2).abs() < 1e-6,
+        "类目标签应按奇偶索引错行：{cat_labels:?}"
+    );
+}
+
 /// `axisLabel.hideOverlap` 生效：强制显示全部标签时，重叠的标签被隐藏。
 #[test]
 fn axis_label_hide_overlap_reduces_labels() {
@@ -791,7 +848,7 @@ fn axis_label_hide_overlap_reduces_labels() {
     let data = serde_json::to_string(&cats).unwrap();
     let series = format!("[{}]", vec!["1"; cats.len()].join(","));
     let mk = |hide: bool| {
-        let tpl = r#"{"xAxis":{"type":"category","data":DATA,"axisLabel":{"interval":0,"hideOverlap":HIDE}},"yAxis":{"type":"value"},"series":[{"type":"line","data":SERIES}]}"#;
+        let tpl = r#"{"xAxis":{"type":"category","data":DATA,"axisLabel":{"interval":0,"rotate":0,"hideOverlap":HIDE}},"yAxis":{"type":"value"},"series":[{"type":"line","data":SERIES}]}"#;
         tpl.replace("DATA", &data)
             .replace("HIDE", if hide { "true" } else { "false" })
             .replace("SERIES", &series)
@@ -802,7 +859,7 @@ fn axis_label_hide_overlap_reduces_labels() {
             .filter(|t| t.starts_with("类别"))
             .count()
     };
-    // interval:0 强制全部显示 → 30 个标签互相重叠
+    // rotate:0 + interval:0 强制全部水平显示 → 30 个标签互相重叠
     assert_eq!(count(&mk(false)), 30, "未开启 hideOverlap 应显示全部 30 个");
     let hidden = count(&mk(true));
     assert!(

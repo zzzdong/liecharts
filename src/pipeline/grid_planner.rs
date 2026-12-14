@@ -2,7 +2,8 @@ use lievisual::kurbo::Rect;
 
 use crate::pipeline::{
     axis_label::{
-        AxisLabelSet, auto_rotate, measure_labels, resolve_axis_label_font_size, rotated_bounds,
+        AxisLabelSet, resolve_axis_label_font_size, resolve_x_label_layout, resolve_y_label_layout,
+        rotated_bounds,
     },
     types::{
         AxisPosition, AxisSpec, AxisType, ColorContext, FitMode, GridEdge, GridSpec, SeriesSpec,
@@ -312,11 +313,14 @@ impl<'a> GridPlanner<'a> {
 
     /// 根据坐标轴标签尺寸自适应调整边距。
     ///
-    /// 与 `CartesianAxisRenderer` 共用同一套旋转决策：
-    /// - X 轴标签横向放不下时自动旋转（45°/90°），按旋转后的投影高度预留底部空间
+    /// 与 `CartesianAxisRenderer` 共用同一套旋转决策（[`resolve_x_label_layout`] /
+    /// [`resolve_y_label_layout`]）：
+    /// - X 轴标签横向放不下时自动旋转（Category 优先 45° 错行），按旋转后的
+    ///   实际占用高度预留底部空间
     /// - Y 轴标签按宽度预留左侧/右侧空间
     ///
-    /// 文本尺寸由 [`measure_labels`] 实测得到（parley），与渲染阶段同源；
+    /// 文本尺寸由 [`resolve_x_label_layout`] 内部的 `measure_labels` 实测得到
+    /// （parley），与渲染阶段同源；
     /// 标签文本来自 [`AxisLabelSet`]，与 `CartesianAxisRenderer` 逐字一致。
     ///
     /// 早期版本此处使用 `estimate_text_size` 启发式估算、数值轴用 `"1234.5"`
@@ -363,20 +367,18 @@ impl<'a> GridPlanner<'a> {
                 }
                 let n = axis_labels.len();
                 let slot_w = spec.bounds.width() / n as f64;
-                // 与渲染侧同源：轴级显式 > 全局根 × 1.0 > 主题令牌
+                // 与渲染侧同源：轴级显式 > 全局根 × 1.0 > 主题令牌；
+                // Category 的 45° 错行策略也由同一函数决定。
                 let font_size = resolve_axis_label_font_size(axis, colors);
-                let (max_w, max_h) = measure_labels(axis_labels, measurer, colors, font_size);
-                let rotation = axis
-                    .label_rotate
-                    .map(|deg| deg.to_radians())
-                    .unwrap_or_else(|| auto_rotate(max_w, max_h, slot_w));
-                let (_, rotated_h) = rotated_bounds(max_w, max_h, rotation);
-                let needed = X_LABEL_GAP + rotated_h + LABEL_PAD;
+                let layout =
+                    resolve_x_label_layout(axis_labels, slot_w, axis, measurer, colors, font_size);
+                let max_w = layout.max_w;
+                let needed = X_LABEL_GAP + layout.occupied_height + LABEL_PAD;
 
                 // P3：Hug 下自动旋转意味着标签横排放不下——优先扩宽画布
                 // 让标签保持水平（信息零损失），而非旋转/抽稀。用户显式
                 // 配置的 label_rotate 不干预。
-                if hug && axis.label_rotate.is_none() && rotation != 0.0 {
+                if hug && axis.label_rotate.is_none() && layout.rotation != 0.0 {
                     let needed_width = n as f64 * max_w;
                     let current_width = spec.bounds.width();
                     if needed_width > current_width {
@@ -438,12 +440,14 @@ impl<'a> GridPlanner<'a> {
                 if axis_labels.is_empty() {
                     continue;
                 }
-                // 与渲染侧同源：轴级显式 > 全局根 × 1.0 > 主题令牌
+                // 与渲染侧同源：轴级显式 > 全局根 × 1.0 > 主题令牌；
+                // Y 轴的旋转/字号/测量也走同一函数（`resolve_y_label_layout`）。
+                let n = axis_labels.len();
+                let slot_h = spec.bounds.height() / n as f64;
                 let font_size = resolve_axis_label_font_size(axis, colors);
-                let (max_w, max_h) = measure_labels(axis_labels, measurer, colors, font_size);
-                // Y 轴不自动旋转，仅尊重用户配置
-                let rotation = axis.label_rotate.map(|deg| deg.to_radians()).unwrap_or(0.0);
-                let (rotated_w, _) = rotated_bounds(max_w, max_h, rotation);
+                let layout =
+                    resolve_y_label_layout(axis_labels, slot_h, axis, measurer, colors, font_size);
+                let (rotated_w, _) = rotated_bounds(layout.max_w, layout.max_h, layout.rotation);
                 // 预留 Y 轴名称空间：名称（旋转后厚度 ≈ 15px）+ 与刻度标签 8px 间隙
                 // + 名称锚点定位余量（AxisRenderer 侧标签锚点同步右移 30px，
                 // 见 `CartesianAxisRenderer::draw_y_tick_labels_side`），
@@ -451,21 +455,18 @@ impl<'a> GridPlanner<'a> {
                 let name_extra: f64 = if axis.name.is_some() { 34.0 } else { 0.0 };
                 let needed = Y_LABEL_GAP + rotated_w + LABEL_PAD + name_extra;
 
-                // P3：Hug 下 Y 轴 category 标签过多导致抽稀（label_step > 1）
-                // 时，加高画布保持全部标签可见（信息零损失）。用户显式
+                // P3：Hug 下 Y 轴 category 标签过多时加高画布，保持全部标签可见
+                // （信息零损失）——抽稀在 Hug 收敛后自然回落为 1。用户显式
                 // label_rotate 时可能是有意纵向排布，不干预。
                 if hug && axis.label_rotate.is_none() && axis.axis_type == AxisType::Category {
-                    let n = axis_labels.len();
-                    if n > 0 {
-                        let needed_height = n as f64 * max_h;
-                        let current_height = spec.bounds.height();
-                        if needed_height > current_height {
-                            // 同 X 轴：同一 subplot 的多个 Y 轴共享绘图区高度，
-                            // 取 max 而非累加，避免双 Y 轴时画布被过度加高。
-                            let grow = needed_height - current_height;
-                            demand.grow_top = demand.grow_top.max(grow * 0.5);
-                            demand.grow_bottom = demand.grow_bottom.max(grow * 0.5);
-                        }
+                    let needed_height = n as f64 * layout.max_h;
+                    let current_height = spec.bounds.height();
+                    if needed_height > current_height {
+                        // 同 X 轴：同一 subplot 的多个 Y 轴共享绘图区高度，
+                        // 取 max 而非累加，避免双 Y 轴时画布被过度加高。
+                        let grow = needed_height - current_height;
+                        demand.grow_top = demand.grow_top.max(grow * 0.5);
+                        demand.grow_bottom = demand.grow_bottom.max(grow * 0.5);
                     }
                 }
 

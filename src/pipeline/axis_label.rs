@@ -78,6 +78,140 @@ pub fn measure_labels(
     (max_w, max_h)
 }
 
+/// 错行时相邻行的垂直间距补偿（像素）。
+const STAGGER_ROW_GAP: f64 = 4.0;
+/// 45° 错行最多使用的行数；超过则退回 90°，避免底部边距无限膨胀。
+const MAX_STAGGER_ROWS: usize = 2;
+
+/// 轴标签布局决策：旋转角、自动抽稀步长、错行参数及实测最大尺寸。
+///
+/// `auto_step` 只在没有显式 `axisLabel.interval` 时有意义；渲染器会优先采用
+/// 显式步长。`row_count > 1` 时标签按 `i % row_count` 错行，行间垂直偏移为
+/// `row_step`。`occupied_height` 是最终占用的总高度，供 GridPlanner 预留边距。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AxisLabelLayout {
+    pub rotation: f64,
+    pub auto_step: usize,
+    pub max_w: f64,
+    pub max_h: f64,
+    pub row_count: usize,
+    pub row_step: f64,
+    pub occupied_height: f64,
+}
+
+/// Category 轴的“全部保留”布局策略：0° → 45° → 45° 错行 → 90°。
+///
+/// 与 [`auto_rotate`] 不同，这里不会因为 45° 投影宽度略超槽宽就接受
+/// “45° + 隔一个显示”：Category 标签是身份信息，抽稀会导致信息丢失。
+/// 45° 放不下时先错行；错行行数超过 [`MAX_STAGGER_ROWS`] 才退回 90°
+/// （90° 时横向占位已无法再压缩，见 [`resolve_x_label_layout`] 的抽稀条件）。
+///
+/// 返回 `(旋转角, 错行行数)`。
+pub fn category_x_label_layout(max_w: f64, max_h: f64, slot_w: f64) -> (f64, usize) {
+    if max_w <= slot_w {
+        return (0.0, 1);
+    }
+    let proj_45 = rotated_bounds(max_w, max_h, ROT_45).0;
+    if proj_45 <= slot_w {
+        return (ROT_45, 1);
+    }
+    let rows = label_step(proj_45, slot_w).max(1);
+    if rows <= MAX_STAGGER_ROWS {
+        (ROT_45, rows)
+    } else {
+        (ROT_90, 1)
+    }
+}
+
+fn layout_row_metrics(rotation: f64, row_count: usize, max_w: f64, max_h: f64) -> (f64, f64) {
+    let (_, rotated_h) = rotated_bounds(max_w, max_h, rotation);
+    let row_step = if row_count > 1 {
+        rotated_h + STAGGER_ROW_GAP
+    } else {
+        rotated_h
+    };
+    let occupied_height = (row_count - 1) as f64 * row_step + rotated_h;
+    (row_step, occupied_height)
+}
+
+/// 解析 X 轴标签布局；GridPlanner 与 CartesianAxisRenderer 必须共用本函数。
+///
+/// - 用户显式 `label_rotate` 始终优先，且不做自动错行；
+/// - Category 无显式旋转时走 [`category_x_label_layout`]（0° → 45° → 45° 错行 → 90°）；
+/// - Value / Time / Log 轴沿用原 [`auto_rotate`] + [`label_step`] 策略。
+///
+/// 自动步长（`auto_step`）对 Category 默认恒为 1——错行已经解决了横向重叠，
+/// 抽稀只会丢信息。**唯一例外是 90°**：此时标签横向占位 = 文本高度，槽宽更窄
+/// 时文字必然互相压字（比抽稀更差），故沿用 [`label_step`] 抽稀，与 45° 之前
+/// 的历史行为一致。显式 `axisLabel.interval` 仍由渲染器优先采用。
+pub fn resolve_x_label_layout(
+    labels: &[String],
+    slot_w: f64,
+    axis: &AxisSpec,
+    measurer: &mut TextMeasurer,
+    colors: &ColorContext,
+    font_size: f64,
+) -> AxisLabelLayout {
+    let (max_w, max_h) = measure_labels(labels, measurer, colors, font_size);
+    let (rotation, row_count) = match axis.label_rotate {
+        Some(deg) => (deg.to_radians(), 1),
+        None if axis.axis_type == AxisType::Category => {
+            category_x_label_layout(max_w, max_h, slot_w)
+        }
+        None => (auto_rotate(max_w, max_h, slot_w), 1),
+    };
+    let (projected_w, _) = rotated_bounds(max_w, max_h, rotation);
+    let auto_step = if axis.axis_type == AxisType::Category && rotation.abs() < ROT_90 {
+        // 0°/45°（含错行与显式 rotate）：标签代表身份信息，不抽稀——
+        // 45° 下的横向重叠已由错行（`row_count > 1`）吸收。
+        1
+    } else {
+        // 90°（自动兜底或显式）：横向占位只剩文本高度，槽宽更窄时抽稀，
+        // 否则相邻标签会大面积压字。
+        label_step(projected_w, slot_w)
+    };
+    let (row_step, occupied_height) = layout_row_metrics(rotation, row_count, max_w, max_h);
+    AxisLabelLayout {
+        rotation,
+        auto_step,
+        max_w,
+        max_h,
+        row_count,
+        row_step,
+        occupied_height,
+    }
+}
+
+/// 解析 Y 轴标签布局；与 X 轴同源，供 GridPlanner 与渲染器共用。
+///
+/// Y 轴不自动旋转、不错行，仅尊重用户配置。抽稀对 Category 同样生效——与 X 轴
+/// 不同，Y 轴没有 45°/错行这类零损失手段，且 `FitMode::Fixed`（默认）下画布不会
+/// 加高，抽稀是纵向重叠的唯一防线；Hug 模式由 `GridPlanner` 加高画布，槽高足够时
+/// [`label_step`] 自然回落到 1（标签仍全部可见）。
+pub fn resolve_y_label_layout(
+    labels: &[String],
+    slot_h: f64,
+    axis: &AxisSpec,
+    measurer: &mut TextMeasurer,
+    colors: &ColorContext,
+    font_size: f64,
+) -> AxisLabelLayout {
+    let (max_w, max_h) = measure_labels(labels, measurer, colors, font_size);
+    let rotation = axis.label_rotate.map(|deg| deg.to_radians()).unwrap_or(0.0);
+    let (_, projected_h) = rotated_bounds(max_w, max_h, rotation);
+    let auto_step = label_step(projected_h, slot_h);
+    let (row_step, occupied_height) = layout_row_metrics(rotation, 1, max_w, max_h);
+    AxisLabelLayout {
+        rotation,
+        auto_step,
+        max_w,
+        max_h,
+        row_count: 1,
+        row_step,
+        occupied_height,
+    }
+}
+
 /// 布局阶段使用的轴标签文本集合（按轴在 `x_axes` / `y_axes` 中的下标索引）
 ///
 /// 由 [`collect_axis_labels`] 在像素布局之前生成，使 `GridPlanner` 能用**真实**
@@ -224,6 +358,31 @@ mod tests {
         assert_eq!(label_step(proj_45, slot_w), 2, "45° 抽稀步长应可控");
         // 尽管 45° 投影 > 槽宽，仍应优先 45° 而非直接 90°
         assert_eq!(auto_rotate(max_w, max_h, slot_w), ROT_45);
+    }
+
+    #[test]
+    fn test_category_x_label_layout_staggers_at_45_before_fallback() {
+        // 与 test_auto_rotate_prefer_45_via_thinning 相同的尺寸：旧策略接受
+        // 45° + step=2；Category 新策略保留 45° 并错两行，不抽稀。
+        let max_w = 160.0;
+        let max_h = 13.0;
+        let slot_w = 84.0;
+        let proj_45 = rotated_bounds(max_w, max_h, ROT_45).0;
+        assert!(proj_45 > slot_w);
+        assert_eq!(auto_rotate(max_w, max_h, slot_w), ROT_45);
+        assert_eq!(category_x_label_layout(max_w, max_h, slot_w), (ROT_45, 2));
+    }
+
+    #[test]
+    fn test_category_x_label_layout_single_row_cases() {
+        assert_eq!(category_x_label_layout(60.0, 13.0, 52.0), (ROT_45, 1));
+        assert_eq!(category_x_label_layout(30.0, 13.0, 50.0), (0.0, 1));
+    }
+
+    #[test]
+    fn test_category_x_label_layout_falls_back_to_90_when_rows_exceed_cap() {
+        // 45° 投影需要 5 行，超过错行上限 → 退回 90° 保留全部标签。
+        assert_eq!(category_x_label_layout(200.0, 13.0, 30.0), (ROT_90, 1));
     }
 
     #[test]

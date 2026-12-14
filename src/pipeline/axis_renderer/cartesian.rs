@@ -13,8 +13,8 @@ use lievisual::{
 use super::axis_ticks_with_count;
 use crate::pipeline::{
     axis_label::{
-        auto_rotate, format_label, label_step, label_style, measure_labels,
-        resolve_axis_label_font_size, rotated_bounds,
+        format_label, label_style, resolve_axis_label_font_size, resolve_x_label_layout,
+        resolve_y_label_layout, rotated_bounds,
     },
     builder::{Z_AXIS, Z_GRID, Z_LABEL, text_el},
     collision::{LabelBox, hide_overlapping},
@@ -23,46 +23,6 @@ use crate::pipeline::{
         TextMeasurer,
     },
 };
-
-/// 计算 X/Y 轴标签的旋转角度（弧度）与抽稀步长。
-///
-/// 优先使用用户显式配置的 `axisLabel.rotate`；未配置时根据实测文本宽度自动选择
-/// 0° → 45° → 90°，直到旋转后的投影宽度能放进一个刻度槽。
-///
-/// `font_size` 由调用方按 [`resolve_axis_label_font_size`] 解析（轴级显式 >
-/// 全局根 × 1.0 > 主题令牌），布局与渲染两侧必须同源。
-fn choose_label_layout(
-    labels: &[String],
-    slot_w: f64,
-    user_rotate_deg: Option<f64>,
-    measurer: &mut TextMeasurer,
-    colors: &ColorContext,
-    font_size: f64,
-) -> (f64, usize) {
-    let (max_w, max_h) = measure_labels(labels, measurer, colors, font_size);
-    let rotation = match user_rotate_deg {
-        Some(deg) => deg.to_radians(),
-        None => auto_rotate(max_w, max_h, slot_w),
-    };
-    let (projected_w, _) = rotated_bounds(max_w, max_h, rotation);
-    (rotation, label_step(projected_w, slot_w))
-}
-
-/// Y 轴标签布局：不自动旋转（避免长标签纵向挤压），仅尊重用户旋转，
-/// 按旋转后的投影高度计算抽稀步长，防止纵向密集时互相遮挡。
-fn choose_y_label_layout(
-    labels: &[String],
-    slot_h: f64,
-    user_rotate_deg: Option<f64>,
-    measurer: &mut TextMeasurer,
-    colors: &ColorContext,
-    font_size: f64,
-) -> (f64, usize) {
-    let (max_w, max_h) = measure_labels(labels, measurer, colors, font_size);
-    let rotation = user_rotate_deg.map(|deg| deg.to_radians()).unwrap_or(0.0);
-    let (_, projected_h) = rotated_bounds(max_w, max_h, rotation);
-    (rotation, label_step(projected_h, slot_h))
-}
 
 /// 解析 `axisLabel.interval`（ECharts 语义：**跳过的标签数**）为抽稀步长。
 ///
@@ -158,7 +118,8 @@ fn x_label_geom(
 /// 渲染一条 X 轴的刻度标签（Category / Value / Time / Log 共用）。
 ///
 /// 顺序：`interval` 抽稀 → `showMinLabel` / `showMaxLabel` → 可选的重叠隐藏
-/// (`hideOverlap`) → 输出。`anchor_of(i)` 返回第 `i` 个标签的锚点。
+/// (`hideOverlap`) → 输出。`anchor_of(i)` 返回第 `i` 个标签的基准锚点；
+/// `row_count > 1` 时按 `i % row_count` 沿 y 方向错行，偏移 `row_step`。
 #[allow(clippy::too_many_arguments)]
 fn render_x_tick_labels(
     elements: &mut Vec<SceneNode>,
@@ -169,6 +130,8 @@ fn render_x_tick_labels(
     downward: bool,
     anchor_of: &dyn Fn(usize) -> Point,
     slot_w: f64,
+    row_count: usize,
+    row_step: f64,
     axis_cfg: &AxisSpec,
     colors: &ColorContext,
     measurer: &mut TextMeasurer,
@@ -197,9 +160,18 @@ fn render_x_tick_labels(
     let geoms: Vec<(Point, f64, LabelBox)> = cands
         .iter()
         .map(|&i| {
+            let base = anchor_of(i);
+            let row_offset = if row_count > 1 {
+                // 错行方向必须与标签伸展方向一致：底部轴向下（+y）错行，
+                // 顶部轴向上（−y）错行，否则第 2 行会压进绘图区。
+                let dir = if downward { 1.0 } else { -1.0 };
+                (i % row_count) as f64 * row_step * dir
+            } else {
+                0.0
+            };
             x_label_geom(
                 &labels[i],
-                anchor_of(i),
+                Point::new(base.x, base.y + row_offset),
                 rotation,
                 downward,
                 colors,
@@ -871,17 +843,13 @@ impl CartesianAxisRenderer {
                 .iter()
                 .map(|l| format_label(l, &axis_cfg.label_formatter))
                 .collect();
-            // 每个类别占据一个槽位
+            // 每个类别占据一个槽位。Category 默认不做自动抽稀，优先 45° 错行保留全部标签；
+            // 显式 `axisLabel.interval` 仍按 ECharts 语义覆盖。
             let slot_w = bounds.width() / n as f64;
-            let (rotation, auto_step) = choose_label_layout(
-                &labels,
-                slot_w,
-                axis_cfg.label_rotate,
-                text_measurer,
-                colors,
-                font_size,
-            );
-            // `axisLabel.interval`（ECharts：跳过的标签数）优先于自动抽稀
+            let layout =
+                resolve_x_label_layout(&labels, slot_w, axis_cfg, text_measurer, colors, font_size);
+            let rotation = layout.rotation;
+            let auto_step = layout.auto_step;
             render_x_tick_labels(
                 elements,
                 &labels,
@@ -896,6 +864,8 @@ impl CartesianAxisRenderer {
                     )
                 },
                 slot_w,
+                layout.row_count,
+                layout.row_step,
                 axis_cfg,
                 colors,
                 text_measurer,
@@ -934,14 +904,10 @@ impl CartesianAxisRenderer {
             } else {
                 bounds.width()
             };
-            let (rotation, auto_step) = choose_label_layout(
-                &labels,
-                slot_w,
-                axis_cfg.label_rotate,
-                text_measurer,
-                colors,
-                font_size,
-            );
+            let layout =
+                resolve_x_label_layout(&labels, slot_w, axis_cfg, text_measurer, colors, font_size);
+            let rotation = layout.rotation;
+            let auto_step = layout.auto_step;
             // `axisLabel.interval`（ECharts：跳过的标签数）优先于自动抽稀
             render_x_tick_labels(
                 elements,
@@ -952,6 +918,8 @@ impl CartesianAxisRenderer {
                 downward,
                 &|i| Point::new(positions[i], label_y),
                 slot_w,
+                layout.row_count,
+                layout.row_step,
                 axis_cfg,
                 colors,
                 text_measurer,
@@ -1020,14 +988,10 @@ impl CartesianAxisRenderer {
                 .map(|l| format_label(l, &axis_cfg.label_formatter))
                 .collect();
             let slot_h = bounds.height() / n as f64;
-            let (rotation, auto_step) = choose_y_label_layout(
-                &labels,
-                slot_h,
-                axis_cfg.label_rotate,
-                text_measurer,
-                colors,
-                font_size,
-            );
+            let layout =
+                resolve_y_label_layout(&labels, slot_h, axis_cfg, text_measurer, colors, font_size);
+            let rotation = layout.rotation;
+            let auto_step = layout.auto_step;
             adjust_left_anchor(&labels, rotation, text_measurer, colors);
 
             // 与柱状图渲染保持一致：category 0 在底部，category n-1 在顶部
@@ -1079,14 +1043,10 @@ impl CartesianAxisRenderer {
         } else {
             bounds.height()
         };
-        let (rotation, auto_step) = choose_y_label_layout(
-            &labels,
-            slot_h,
-            axis_cfg.label_rotate,
-            text_measurer,
-            colors,
-            font_size,
-        );
+        let layout =
+            resolve_y_label_layout(&labels, slot_h, axis_cfg, text_measurer, colors, font_size);
+        let rotation = layout.rotation;
+        let auto_step = layout.auto_step;
         adjust_left_anchor(&labels, rotation, text_measurer, colors);
 
         render_y_tick_labels(
@@ -1138,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn test_dense_long_labels_rotate_and_thin() {
+    fn test_dense_long_labels_rotate_90_and_resume_thinning() {
         let subplot = SubplotSpec {
             id: 0,
             bounds: Rect::new(0.0, 0.0, 400.0, 300.0),
@@ -1146,7 +1106,8 @@ mod tests {
             x_axis_indices: vec![0],
             y_axis_indices: vec![0],
         };
-        // 100 个长日期标签，槽宽仅 4px → 自动旋转 90° 并按步长抽稀
+        // 100 个长日期标签，槽宽仅 4px → 45° 错行放不下（需 13 行）→ 退回 90°；
+        // 90° 后横向占位只剩文本高度（仍 > 槽宽），必须恢复抽稀，否则整轴压字。
         let categories: Vec<String> = (0..100)
             .map(|i| format!("2024-01-{:02}", i % 30 + 1))
             .collect();
@@ -1206,10 +1167,111 @@ mod tests {
             })
             .count();
         assert!(rotated > 0, "密集长标签应自动旋转");
+        let category_labels = text_runs
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.element(),
+                    Some(Element::Text { spans, .. }) if spans[0].text.starts_with("2024-01-")
+                )
+            })
+            .count();
+        assert!(category_labels > 0, "至少应渲染首标签");
         assert!(
-            text_runs.len() < 100,
-            "旋转后仍放不下时按步长抽稀，实际渲染 {} 个标签",
-            text_runs.len()
+            category_labels < 100,
+            "退到 90° 后横向占位 = 文本高度 > 槽宽，必须抽稀（实际渲染 {category_labels} 个）"
+        );
+    }
+
+    #[test]
+    fn test_x_label_stagger_follows_text_extent_direction() {
+        // 底部轴：第 2 行向下错行（远离绘图区）；顶部轴：向上错行（同样远离绘图区）。
+        let mut rows = Vec::new();
+        for position in [AxisPosition::Bottom, AxisPosition::Top] {
+            let subplot = SubplotSpec {
+                id: 0,
+                bounds: Rect::new(0.0, 0.0, 400.0, 300.0),
+                series_indices: vec![],
+                x_axis_indices: vec![0],
+                y_axis_indices: vec![0],
+            };
+            // 8 个长类目在 400px 宽下：45° 投影 > 槽宽但 ≤ 2 槽 → 45° 两行错行
+            let categories: Vec<String> = (0..8).map(|i| format!("示例类目名称{i:02}")).collect();
+            let x_axes = vec![category_axis(position, categories)];
+            let y_axes = vec![category_axis(AxisPosition::Left, vec!["A".into()])];
+            let ranges = ResolvedAxisRanges {
+                ranges: vec![
+                    ResolvedAxisRange {
+                        axis_index: 0,
+                        position,
+                        axis_type: AxisType::Category,
+                        min: 0.0,
+                        max: 8.0,
+                        is_user_defined: false,
+                        tick_count_hint: None,
+                        categories: vec![],
+                        inverse: false,
+                        boundary_gap: true,
+                    },
+                    ResolvedAxisRange {
+                        axis_index: 0,
+                        position: AxisPosition::Left,
+                        axis_type: AxisType::Category,
+                        min: 0.0,
+                        max: 1.0,
+                        is_user_defined: false,
+                        tick_count_hint: None,
+                        categories: vec![],
+                        inverse: false,
+                        boundary_gap: true,
+                    },
+                ],
+            };
+            let colors = ColorContext::default();
+            let mut measurer = TextMeasurer::new();
+            let elements = CartesianAxisRenderer::render(
+                &subplot,
+                &x_axes,
+                &y_axes,
+                &ranges,
+                &colors,
+                &mut measurer,
+            );
+            let mut ys: Vec<f64> = elements
+                .iter()
+                .filter_map(|e| match e.element() {
+                    Some(Element::Text {
+                        spans, position, ..
+                    }) if spans[0].text.starts_with("示例类目名称") => Some(position.y),
+                    _ => None,
+                })
+                .collect();
+            ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                ys.len() >= 4,
+                "{position:?} 轴应渲染错行标签，实际 {} 个",
+                ys.len()
+            );
+            let row_gap = ys[ys.len() / 2] - ys[0];
+            assert!(
+                row_gap > 1.0,
+                "{position:?} 轴应有错行（两行 y 不相同），实际最小行距 {row_gap:.1}"
+            );
+            rows.push((position, ys[0], *ys.last().unwrap()));
+        }
+        // 关键断言：两行都必须在绘图区之外（bounds = 0..300），
+        // 否则第 2 行会压进图形（历史 bug：顶部轴错行方向恒定 +y）。
+        let (bottom_pos, _bottom_first, bottom_last) = rows[0];
+        let (top_pos, top_first, _top_last) = rows[1];
+        assert_eq!(bottom_pos, AxisPosition::Bottom);
+        assert_eq!(top_pos, AxisPosition::Top);
+        assert!(
+            bottom_last > 300.0,
+            "底部轴最下方一行应在绘图区下方（y > 300），实际 y={bottom_last:.1}"
+        );
+        assert!(
+            top_first < 0.0,
+            "顶部轴最上方一行应在绘图区上方（y < 0），实际 y={top_first:.1}"
         );
     }
 
