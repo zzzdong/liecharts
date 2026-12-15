@@ -62,6 +62,7 @@ impl SeriesBuilder<LineSeries> for LineBuilder {
             elements.push(path(
                 p,
                 lievisual::scene::FillStrokeStyle {
+                    blend: None,
                     fill: None,
                     stroke: Some(stroke),
                 },
@@ -445,6 +446,7 @@ fn build_symbol(
                 *center,
                 size,
                 lievisual::scene::FillStrokeStyle {
+                    blend: None,
                     fill: None,
                     stroke: Some(lievisual::scene::Stroke::new(color, 1.0)),
                 },

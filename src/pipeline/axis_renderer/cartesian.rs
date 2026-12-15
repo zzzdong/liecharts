@@ -553,6 +553,7 @@ impl CartesianAxisRenderer {
             elements.push(crate::pipeline::builder::rect(
                 r,
                 lievisual::scene::FillStrokeStyle {
+                    blend: None,
                     fill: Some(lievisual::scene::Fill::Solid(color)),
                     stroke: None,
                 },

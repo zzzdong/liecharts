@@ -209,6 +209,7 @@ pub fn render_legend(
             // 图例符号：以 y 为中心绘制 `itemWidth × itemHeight` 的符号框
             let symbol_x = content_start_x;
             let fill_color = lievisual::scene::FillStrokeStyle {
+                blend: None,
                 fill: Some(Fill::Solid(color)),
                 stroke: None,
             };

@@ -72,6 +72,7 @@ impl RadarAxisRenderer {
             elements.push(path(
                 grid_path,
                 FillStrokeStyle {
+                    blend: None,
                     fill: None,
                     stroke: Some(Stroke::new(Color::rgb(200, 200, 200), 1.0)),
                 },

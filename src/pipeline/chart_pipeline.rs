@@ -401,6 +401,7 @@ fn render_chart(
     all_elements.push(crate::pipeline::builder::rect(
         Rect::new(0.0, 0.0, width as f64, height as f64),
         FillStrokeStyle {
+            blend: None,
             fill: Some(Fill::Solid(colors.background)),
             stroke: None,
         },

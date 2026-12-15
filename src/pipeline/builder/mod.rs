@@ -338,6 +338,7 @@ pub const Z_TITLE: i32 = 50;
 /// 辅助函数：纯填充样式
 pub fn fill_style(color: Color) -> FillStrokeStyle {
     FillStrokeStyle {
+        blend: None,
         fill: Some(Fill::Solid(color)),
         stroke: None,
     }
@@ -351,6 +352,7 @@ pub fn stroke_style(color: Color, width: f64) -> Stroke {
 /// 辅助函数：填充 + 描边
 pub fn fill_stroke_style(fill: Color, stroke: Color, stroke_width: f64) -> FillStrokeStyle {
     FillStrokeStyle {
+        blend: None,
         fill: Some(Fill::Solid(fill)),
         stroke: Some(Stroke::new(stroke, stroke_width)),
     }
@@ -376,6 +378,7 @@ pub fn render_mark_lines(
             SceneNode::new(Element::Path {
                 path,
                 style: FillStrokeStyle {
+                    blend: None,
                     fill: None,
                     stroke: Some(Stroke::new(ml.color, 1.5)),
                 },
@@ -417,6 +420,7 @@ pub fn render_mark_points(
             mp.point,
             R,
             FillStrokeStyle {
+                blend: None,
                 fill: Some(Fill::Solid(mp.color)),
                 stroke: Some(Stroke::new(Color::rgb(255, 255, 255), 1.0)),
             },

@@ -166,6 +166,7 @@ impl SeriesBuilder<GaugeSeries> for GaugeBuilder {
         elements.push(path(
             track_path,
             FillStrokeStyle {
+                blend: None,
                 fill: Some(lievisual::scene::Fill::Solid(Color::rgb(230, 235, 248))),
                 stroke: None,
             },
@@ -279,6 +280,7 @@ impl SeriesBuilder<GaugeSeries> for GaugeBuilder {
         elements.push(path(
             needle,
             FillStrokeStyle {
+                blend: None,
                 fill: Some(lievisual::scene::Fill::Solid(series.color)),
                 stroke: None,
             },
@@ -291,6 +293,7 @@ impl SeriesBuilder<GaugeSeries> for GaugeBuilder {
             center,
             spec::PIN_RADIUS * unit,
             FillStrokeStyle {
+                blend: None,
                 fill: Some(lievisual::scene::Fill::Solid(Color::rgb(255, 255, 255))),
                 stroke: Some(Stroke::new(series.color, spec::PIN_BORDER * unit)),
             },

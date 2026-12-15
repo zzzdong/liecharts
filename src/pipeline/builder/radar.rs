@@ -83,6 +83,7 @@ impl SeriesBuilder<RadarSeries> for RadarBuilder {
         elements.push(crate::pipeline::builder::path(
             path.clone(),
             FillStrokeStyle {
+                blend: None,
                 fill: Some(lievisual::scene::Fill::Solid(fill_color)),
                 stroke: None,
             },
@@ -94,6 +95,7 @@ impl SeriesBuilder<RadarSeries> for RadarBuilder {
         elements.push(crate::pipeline::builder::path(
             path,
             FillStrokeStyle {
+                blend: None,
                 fill: None,
                 stroke: Some(Stroke::new(series.color, 2.0)),
             },
@@ -107,6 +109,7 @@ impl SeriesBuilder<RadarSeries> for RadarBuilder {
                 *point,
                 3.0,
                 FillStrokeStyle {
+                    blend: None,
                     fill: Some(lievisual::scene::Fill::Solid(series.color)),
                     stroke: Some(Stroke::new(series.color, 1.0)),
                 },

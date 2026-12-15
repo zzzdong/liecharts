@@ -51,6 +51,7 @@ impl SeriesBuilder<BoxplotSeries> for BoxplotBuilder {
             elements.push(rect(
                 b.body_rect,
                 FillStrokeStyle {
+                    blend: None,
                     fill: Some(lievisual::scene::Fill::Solid(color)),
                     stroke: Some(Stroke::new(border_color, line_width)),
                 },

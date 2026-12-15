@@ -434,6 +434,7 @@ fn emit_label_elements(
         elements.push(path(
             guide_path,
             FillStrokeStyle {
+                blend: None,
                 fill: None,
                 stroke: Some(Stroke::new(geo.color, 1.0)),
             },
