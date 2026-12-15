@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-12-15
+
+Patch release: 升级 `lievisual` 0.3 → 0.4（后端契约改为无状态、`FillStrokeStyle`
+新增 `blend` 字段），并修复分类轴标签的遮挡处理。
+
+### Changed
+
+- **BREAKING (dependency):** 依赖 `lievisual` 0.3 → 0.4。适配无状态后端契约与
+  `FillStrokeStyle.blend` 新字段：所有产生填充 / 描边样式的位置（各 builder、
+  axis renderer、decorator）显式携带 `blend`，交由调用方决定混合方式。
+
+### Fixed
+
+- **轴标签遮挡决策收口到 `axis_label`**：分类轴（Category）标签优先以 45° 错行
+  显示，只有旋转到 90° 时才抽稀，避免长文本标签相互覆盖。
+
 ## [0.3.3] - 2026-10-30
 
 Patch release: fixes the value-label position on horizontal bars and extends
