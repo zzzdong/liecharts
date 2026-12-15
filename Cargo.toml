@@ -1,9 +1,8 @@
 [package]
 name = "liecharts"
-version = "0.3.4"
+version = "0.3.5"
 authors = ["zzzdong <kuwater@163.com>"]
 edition = "2024"
-rust-version = "1.92"
 description = "A Rust charting library with PNG and SVG rendering support"
 documentation = "https://docs.rs/liecharts"
 readme = "README.md"

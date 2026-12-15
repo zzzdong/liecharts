@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5] - 2026-12-15
+
+Patch release: 移除 `rust-version`（MSRV）声明。依赖的实际最低版本由 `lievisual`
+等上游 crate 决定，不再在本包重复锁定一个可能过时或过低的工具链版本。
+
 ## [0.3.4] - 2026-12-15
 
 Patch release: 升级 `lievisual` 0.3 → 0.4（后端契约改为无状态、`FillStrokeStyle`
